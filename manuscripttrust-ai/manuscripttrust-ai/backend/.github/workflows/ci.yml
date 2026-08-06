@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          cd backend
+          pip install -r requirements.txt
+
+      - name: Lint (syntax/compile check)
+        run: |
+          cd backend
+          python -m compileall app services ai_engine ws tests
+
+      - name: Unit tests
+        run: |
+          cd backend
+          python -m pytest tests/unit -v --cov=app --cov=services --cov=ai_engine --cov=ws --cov-report=term-missing
+
+      - name: Integration tests
+        run: |
+          cd backend
+          python -m pytest tests/integration -v --cov=app --cov=services --cov=ai_engine --cov=ws --cov-report=term-missing
+
+      - name: API tests
+        run: |
+          cd backend
+          python -m pytest tests/api -v --cov=app --cov=services --cov=ai_engine --cov=ws --cov-report=term-missing
+
+      - name: Full coverage gate (>=80%)
+        run: |
+          cd backend
+          python -m pytest tests/unit tests/integration tests/api --cov=. --cov-report=term-missing --cov-fail-under=80

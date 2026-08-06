@@ -1,0 +1,191 @@
+# =========================================================
+# ManuscriptTrust AI - Docker Compose
+# FastAPI + PostgreSQL + Redis + Celery + Flower + MinIO
+# =========================================================
+
+version: "3.9"
+
+services:
+  # ------------------------------------------------------------------
+  # PostgreSQL Database
+  # ------------------------------------------------------------------
+  db:
+    image: postgres:16-alpine
+    container_name: mt_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DATABASE_USER:-manuscripttrust}
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:-manuscripttrust_password}
+      POSTGRES_DB: ${DATABASE_NAME:-manuscripttrust}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DATABASE_USER:-manuscripttrust} -d ${DATABASE_NAME:-manuscripttrust}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - manuscripttrust_network
+
+  # ------------------------------------------------------------------
+  # Redis (broker, cache, token blacklist, rate limiting)
+  # ------------------------------------------------------------------
+  redis:
+    image: redis:7-alpine
+    container_name: mt_redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    ports:
+      - "6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - manuscripttrust_network
+
+  # ------------------------------------------------------------------
+  # MinIO (S3-compatible object storage)
+  # ------------------------------------------------------------------
+  minio:
+    image: minio/minio:latest
+    container_name: mt_minio
+    restart: unless-stopped
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY:-minioadmin}
+    volumes:
+      - minio_data:/data
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - manuscripttrust_network
+
+  # ------------------------------------------------------------------
+  # FastAPI Backend
+  # ------------------------------------------------------------------
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: mt_backend
+    restart: unless-stopped
+    env_file:
+      - .env.example
+    environment:
+      DATABASE_HOST: db
+      REDIS_HOST: redis
+      MINIO_ENDPOINT: minio:9000
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      REDIS_URL: redis://redis:6379/0
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    volumes:
+      - ./logs:/app/logs
+    networks:
+      - manuscripttrust_network
+
+  # ------------------------------------------------------------------
+  # Celery Worker
+  # ------------------------------------------------------------------
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: mt_worker
+    restart: unless-stopped
+    command: celery -A app.workers.celery_app.celery_app worker --loglevel=INFO --concurrency=4
+    env_file:
+      - .env.example
+    environment:
+      DATABASE_HOST: db
+      REDIS_HOST: redis
+      MINIO_ENDPOINT: minio:9000
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    volumes:
+      - ./logs:/app/logs
+    networks:
+      - manuscripttrust_network
+
+  # ------------------------------------------------------------------
+  # Celery Beat (scheduled tasks)
+  # ------------------------------------------------------------------
+  beat:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: mt_beat
+    restart: unless-stopped
+    command: celery -A app.workers.celery_app.celery_app beat --loglevel=INFO
+    env_file:
+      - .env.example
+    environment:
+      DATABASE_HOST: db
+      REDIS_HOST: redis
+      MINIO_ENDPOINT: minio:9000
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - manuscripttrust_network
+
+  # ------------------------------------------------------------------
+  # Flower (Celery monitoring)
+  # ------------------------------------------------------------------
+  flower:
+    image: mher/flower:2.0
+    container_name: mt_flower
+    restart: unless-stopped
+    command: celery flower --port=5555 --broker=redis://redis:6379/0
+    environment:
+      CELERY_BROKER_URL: redis://redis:6379/0
+      CELERY_RESULT_BACKEND: redis://redis:6379/1
+    ports:
+      - "5555:5555"
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - manuscripttrust_network
+
+volumes:
+  postgres_data:
+  redis_data:
+  minio_data:
+
+networks:
+  manuscripttrust_network:
+    driver: bridge

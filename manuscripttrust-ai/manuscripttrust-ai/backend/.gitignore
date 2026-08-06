@@ -1,0 +1,19 @@
+# Python
+venv/
+__pycache__/
+*.pyc
+*.db
+*.sqlite3
+.pytest_cache
+.mypy_cache
+.coverage
+htmlcov/
+
+# Environment secrets
+.env
+.env.local
+
+# Generated reports
+tmp/
+reports/
+*.pdf
