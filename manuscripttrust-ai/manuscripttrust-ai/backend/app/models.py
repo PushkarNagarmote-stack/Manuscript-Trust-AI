@@ -310,3 +310,26 @@ class SystemSetting(Base):
     id = Column(String, primary_key=True, index=True)
     setting_key = Column(String, nullable=False)
     setting_value = Column(Text, nullable=False)
+
+
+class AnalysisJob(Base):
+    __tablename__ = "analysis_jobs"
+
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
+    project_id = Column(String, nullable=False)
+    job_type = Column(String, default="full_analysis")
+    status = Column(String, default="queued")
+    progress = Column(Float, default=0.0)
+    stage = Column(String, default="queued")
+    message = Column(String, default="")
+    result = Column(Text, nullable=True)
+    error = Column(Text, nullable=True)
+    celery_task_id = Column(String, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+# Aliases for router compatibility
+ManuscriptVersion = DocumentVersion
+CorrectionTimelineEntry = CorrectionTracking
+
+
