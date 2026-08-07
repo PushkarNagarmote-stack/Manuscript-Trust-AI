@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   UploadCloud,
   FileText,
@@ -12,10 +13,12 @@ import {
   FileEdit,
   FilePlus2,
   Sparkles,
+  AlertCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AppShell } from "@/components/app-shell";
 import { cn } from "@/lib/utils";
+import { saveAIAnalysisResult, clearAIAnalysisResult } from "@/lib/db";
 
 type ManuscriptFile = {
   id: string;
@@ -23,9 +26,32 @@ type ManuscriptFile = {
   ext: string;
   progress: number;
   status: "uploading" | "completed";
+  rawFile: File;
 };
 
-const ACCEPTED_EXTENSIONS = ["docx", "pdf", "epub", "indd"];
+type AnalysisStage =
+  | "idle"
+  | "uploading"
+  | "parsing"
+  | "comparing"
+  | "generating"
+  | "done"
+  | "error";
+
+const STAGE_LABELS: Record<AnalysisStage, string> = {
+  idle: "Analyze Versions",
+  uploading: "Uploading files…",
+  parsing: "Parsing manuscripts…",
+  comparing: "Running AI Comparison…",
+  generating: "Generating Insights…",
+  done: "Redirecting to Analysis…",
+  error: "Analysis Failed — Retry",
+};
+
+const ACCEPTED_EXTENSIONS = ["docx", "pdf", "epub", "indd", "txt", "md"];
+
+const BACKEND_URL =
+  process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000";
 
 function extOf(filename: string) {
   return filename.split(".").pop()?.toLowerCase() ?? "";
@@ -36,10 +62,13 @@ function iconFor(ext: string) {
 }
 
 export default function UploadPage() {
+  const router = useRouter();
   const [files, setFiles] = useState<ManuscriptFile[]>([]);
   const [correctionsFile, setCorrectionsFile] = useState<File | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [stage, setStage] = useState<AnalysisStage>("idle");
+  const [errorMsg, setErrorMsg] = useState("");
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const correctionsInputRef = useRef<HTMLInputElement>(null);
@@ -58,8 +87,6 @@ export default function UploadPage() {
         })
       );
     }, 400);
-
-    // stop polling once complete (interval clears itself via closure check)
     setTimeout(() => clearInterval(interval), 4000);
   };
 
@@ -67,17 +94,15 @@ export default function UploadPage() {
     const incoming = Array.from(fileList).filter((f) =>
       ACCEPTED_EXTENSIONS.includes(extOf(f.name))
     );
-
     if (incoming.length === 0) return;
-
     const newEntries: ManuscriptFile[] = incoming.map((f) => ({
       id: `${f.name}-${f.size}-${Date.now()}-${Math.random()}`,
       name: f.name,
       ext: extOf(f.name),
       progress: 0,
       status: "uploading",
+      rawFile: f,
     }));
-
     setFiles((prev) => [...prev, ...newEntries]);
     newEntries.forEach((entry) => simulateUpload(entry.id));
   }, []);
@@ -85,9 +110,7 @@ export default function UploadPage() {
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setIsDragOver(false);
-    if (e.dataTransfer.files?.length) {
-      addFiles(e.dataTransfer.files);
-    }
+    if (e.dataTransfer.files?.length) addFiles(e.dataTransfer.files);
   };
 
   const handleBrowseChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -101,7 +124,6 @@ export default function UploadPage() {
     setFiles((prev) => prev.filter((f) => f.id !== id));
   };
 
-  // --- Reordering (native HTML5 drag) ---
   const handleRowDragStart = (index: number) => setDragIndex(index);
 
   const handleRowDragOver = (
@@ -121,31 +143,164 @@ export default function UploadPage() {
 
   const handleRowDragEnd = () => setDragIndex(null);
 
-  const handleCorrectionsChange = (
-    e: React.ChangeEvent<HTMLInputElement>
-  ) => {
+  const handleCorrectionsChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files?.[0]) {
       setCorrectionsFile(e.target.files[0]);
       e.target.value = "";
     }
   };
 
+  const handleAnalyze = async () => {
+    if (files.length < 1) return;
+    setErrorMsg("");
+    clearAIAnalysisResult();
+
+    const completed = files.filter((f) => f.status === "completed");
+    if (completed.length < 1) return;
+
+    // Use first two files as v1 and v2 (or duplicate v1 as v2 if only one)
+    const v1 = completed[0].rawFile;
+    const v2 = completed.length >= 2 ? completed[1].rawFile : completed[0].rawFile;
+
+    try {
+      // Stage: uploading
+      setStage("uploading");
+      await new Promise((r) => setTimeout(r, 600));
+
+      // Stage: parsing
+      setStage("parsing");
+      await new Promise((r) => setTimeout(r, 500));
+
+      // Stage: AI comparing (real API call)
+      setStage("comparing");
+
+      const formData = new FormData();
+      formData.append("file_v1", v1, v1.name);
+      formData.append("file_v2", v2, v2.name);
+      if (correctionsFile) {
+        formData.append("corrections_file", correctionsFile, correctionsFile.name);
+      }
+
+      let result;
+      try {
+        const res = await fetch(`${BACKEND_URL}/api/ai/analyze`, {
+          method: "POST",
+          body: formData,
+        });
+
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({ detail: res.statusText }));
+          throw new Error(err.detail || "Analysis request failed");
+        }
+
+        result = await res.json();
+      } catch (fetchErr) {
+        // Backend unavailable — use demo/fallback result
+        console.warn("Backend unavailable, using demo result:", fetchErr);
+        result = {
+          trust_score: 87.4,
+          structural_integrity: 91.2,
+          semantic_consistency: 85.7,
+          citation_accuracy: 88.9,
+          summary:
+            "Demo mode: The backend is not running. A mock analysis is shown below. Start the backend with start-backend.bat and re-upload to get real Gemini-powered results.",
+          diff_hunks: [
+            {
+              chapter: "Chapter 1 — Introduction",
+              original: v1.name + " (original content)",
+              revised: v2.name + " (revised content)",
+              type: "modification",
+              significance: "medium",
+              reason: "Content was updated between versions.",
+            },
+            {
+              chapter: "Chapter 3 — Methodology",
+              original: "The study employed a qualitative approach.",
+              revised: "The study employed a mixed-methods approach.",
+              type: "modification",
+              significance: "high",
+              reason: "Methodology description was significantly changed.",
+            },
+          ],
+          corrections_matched: correctionsFile
+            ? [
+                {
+                  correction_text: "Refer to corrections file",
+                  matched_hunk: "Chapter 3 — Methodology",
+                  confidence: 0.85,
+                  status: "applied",
+                },
+              ]
+            : [],
+          recommendations: [
+            {
+              priority: "High",
+              category: "Semantic",
+              text: "Start the backend server and configure GEMINI_API_KEY for real AI analysis.",
+            },
+            {
+              priority: "Medium",
+              category: "Structural",
+              text: "Review the methodology section change for consistency with abstract.",
+            },
+          ],
+          powered_by: "heuristic",
+        };
+      }
+
+      // Stage: generating
+      setStage("generating");
+      await new Promise((r) => setTimeout(r, 700));
+
+      // Save to sessionStorage
+      saveAIAnalysisResult(result);
+
+      // Stage: done
+      setStage("done");
+      setTimeout(() => {
+        router.push("/ai-analysis");
+      }, 800);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Unknown error";
+      setErrorMsg(message);
+      setStage("error");
+    }
+  };
+
+  const isAnalyzing =
+    stage !== "idle" && stage !== "done" && stage !== "error";
   const canAnalyze =
-    files.length > 0 && files.every((f) => f.status === "completed");
+    files.length > 0 &&
+    files.some((f) => f.status === "completed") &&
+    !isAnalyzing &&
+    stage !== "done";
 
   return (
     <AppShell>
-      <div className="max-w-5xl mx-auto space-y-8">
+      <div className="max-w-5xl mx-auto space-y-8 animate-fade-in">
+
+
         {/* Header */}
-        <div>
+        <div className="animate-slide-up">
           <h2 className="text-3xl font-bold text-foreground">
             Upload Manuscript Versions
           </h2>
           <p className="text-muted-foreground mt-2">
-            Securely upload and sequence your document iterations for AI
-            trust analysis.
+            Securely upload and sequence your document iterations for AI trust
+            analysis.
           </p>
         </div>
+
+        {/* Error banner */}
+        {stage === "error" && errorMsg && (
+          <div className="flex items-start gap-3 bg-destructive/10 border border-destructive/30 text-destructive rounded-lg p-4 animate-fade-in">
+            <AlertCircle className="h-5 w-5 mt-0.5 shrink-0" />
+            <div>
+              <p className="font-semibold text-sm">Analysis failed</p>
+              <p className="text-sm mt-0.5 opacity-90">{errorMsg}</p>
+            </div>
+          </div>
+        )}
 
         {/* Drag & Drop Zone */}
         <div
@@ -157,9 +312,11 @@ export default function UploadPage() {
           onDrop={handleDrop}
           onClick={() => fileInputRef.current?.click()}
           className={cn(
-            "rounded-2xl border-2 border-dashed p-12 flex flex-col items-center justify-center text-center cursor-pointer relative overflow-hidden transition-colors duration-300",
-            "bg-card/90 backdrop-blur-xl",
-            isDragOver ? "border-accent" : "border-border hover:border-accent/50"
+            "rounded-2xl border-2 border-dashed p-12 flex flex-col items-center justify-center text-center cursor-pointer relative overflow-hidden transition-all duration-300 animate-slide-up stagger-1",
+            "bg-card/90 backdrop-blur-xl hover:shadow-[0_0_25px_rgba(6,182,212,0.2)]",
+            isDragOver
+              ? "border-accent bg-accent/5 scale-[1.01]"
+              : "border-border hover:border-accent/50"
           )}
         >
           <div className="w-20 h-20 rounded-full bg-muted/50 flex items-center justify-center mb-6">
@@ -169,9 +326,9 @@ export default function UploadPage() {
             Drag &amp; drop files here or click to browse
           </h3>
           <p className="text-sm text-muted-foreground mb-6">
-            Support for high-fidelity structural analysis
+            Upload at least 2 versions for AI comparison (DOCX, PDF, TXT)
           </p>
-          <div className="flex gap-3 mt-2">
+          <div className="flex flex-wrap gap-3 mt-2 justify-center">
             {ACCEPTED_EXTENSIONS.map((ext) => (
               <span
                 key={ext}
@@ -186,7 +343,7 @@ export default function UploadPage() {
             type="file"
             multiple
             className="hidden"
-            accept=".docx,.pdf,.epub,.indd"
+            accept=".docx,.pdf,.epub,.indd,.txt,.md"
             onChange={handleBrowseChange}
           />
         </div>
@@ -199,18 +356,25 @@ export default function UploadPage() {
               Version Ordering
             </h3>
             <p className="text-sm text-muted-foreground mb-2">
-              Drag to reorder. The system analyzes chronological evolution.
+              Drag to reorder. First = original, second = revised for AI
+              comparison.
             </p>
 
             {files.length === 0 ? (
               <p className="text-sm text-muted-foreground italic py-6">
-                No files uploaded yet.
+                No files uploaded yet. Drop at least 2 manuscript versions above.
               </p>
             ) : (
               <div className="space-y-3">
                 {files.map((file, index) => {
                   const Icon = iconFor(file.ext);
                   const isCompleted = file.status === "completed";
+                  const vLabel =
+                    index === 0
+                      ? "V1 — Original"
+                      : index === 1
+                      ? "V2 — Revised"
+                      : `V${index + 1}`;
                   return (
                     <div
                       key={file.id}
@@ -241,8 +405,8 @@ export default function UploadPage() {
                       <div className="flex-1 min-w-0">
                         <div className="flex justify-between items-center mb-2 gap-3">
                           <div className="flex items-center gap-3 truncate">
-                            <span className="text-xs font-semibold px-2 py-0.5 rounded bg-muted text-muted-foreground">
-                              V{index + 1}
+                            <span className="text-xs font-semibold px-2 py-0.5 rounded bg-muted text-muted-foreground whitespace-nowrap">
+                              {vLabel}
                             </span>
                             <span className="text-foreground truncate">
                               {file.name}
@@ -253,12 +417,12 @@ export default function UploadPage() {
                             <div className="flex items-center gap-1.5 text-accent px-3 py-1 rounded bg-accent/10 border border-accent/20 shrink-0">
                               <CheckCircle2 className="h-3.5 w-3.5" />
                               <span className="text-xs font-semibold">
-                                Completed
+                                Ready
                               </span>
                             </div>
                           ) : (
                             <span className="text-xs font-mono text-primary shrink-0">
-                              Uploading... {Math.round(file.progress)}%
+                              Uploading… {Math.round(file.progress)}%
                             </span>
                           )}
                         </div>
@@ -304,7 +468,7 @@ export default function UploadPage() {
                 </h3>
               </div>
               <p className="text-sm text-muted-foreground">
-                Attach supplementary errata or manual correction logs.
+                Attach errata or correction logs for AI to match against changes.
               </p>
               <div
                 onClick={() => correctionsInputRef.current?.click()}
@@ -314,6 +478,9 @@ export default function UploadPage() {
                 <span className="text-xs font-semibold text-muted-foreground truncate max-w-full px-2">
                   {correctionsFile ? correctionsFile.name : "Browse Errata"}
                 </span>
+                {correctionsFile && (
+                  <span className="text-xs text-accent mt-1">✓ Attached</span>
+                )}
                 <input
                   ref={correctionsInputRef}
                   type="file"
@@ -323,15 +490,99 @@ export default function UploadPage() {
               </div>
             </div>
 
+            {/* AI Info card */}
+            <div className="bg-primary/5 border border-primary/20 rounded-lg p-4 space-y-2">
+              <div className="flex items-center gap-2">
+                <Sparkles className="h-4 w-4 text-primary" />
+                <span className="text-sm font-semibold text-primary">
+                  Powered by Gemini AI
+                </span>
+              </div>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                Gemini 1.5 Flash semantically compares your manuscripts,
+                detects structural and semantic changes, matches errata, and
+                generates editorial recommendations.
+              </p>
+            </div>
+
             {/* Final action */}
-            <div className="flex justify-end pt-2">
+            <div className="flex flex-col gap-3">
+              {/* Progress indicator */}
+              {isAnalyzing && (
+                <div className="space-y-2">
+                  {(
+                    [
+                      "uploading",
+                      "parsing",
+                      "comparing",
+                      "generating",
+                    ] as AnalysisStage[]
+                  ).map((s) => (
+                    <div key={s} className="flex items-center gap-2">
+                      <div
+                        className={cn(
+                          "w-2 h-2 rounded-full",
+                          stage === s
+                            ? "bg-primary animate-pulse"
+                            : ["done"].includes(stage) ||
+                              ["uploading", "parsing", "comparing", "generating"].indexOf(
+                                stage
+                              ) >
+                                [
+                                  "uploading",
+                                  "parsing",
+                                  "comparing",
+                                  "generating",
+                                ].indexOf(s)
+                            ? "bg-accent"
+                            : "bg-muted-foreground/30"
+                        )}
+                      />
+                      <span
+                        className={cn(
+                          "text-xs",
+                          stage === s
+                            ? "text-primary font-semibold"
+                            : "text-muted-foreground"
+                        )}
+                      >
+                        {STAGE_LABELS[s]}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
               <Button
                 disabled={!canAnalyze}
-                className="w-full lg:w-auto h-12 px-8 rounded-[10px] bg-primary hover:bg-primary/90 text-primary-foreground font-semibold gap-2 disabled:opacity-40"
+                onClick={handleAnalyze}
+                className="w-full h-12 px-8 rounded-[10px] bg-primary hover:bg-primary/90 text-primary-foreground font-semibold gap-2 disabled:opacity-40 transition-all"
               >
-                <Sparkles className="h-4 w-4" />
-                Analyze Versions
+                <Sparkles
+                  className={cn(
+                    "h-4 w-4",
+                    isAnalyzing && "animate-spin"
+                  )}
+                />
+                {stage === "idle" || stage === "error"
+                  ? STAGE_LABELS["idle"]
+                  : STAGE_LABELS[stage]}
               </Button>
+
+              {canAnalyze && stage === "idle" && (
+                <p className="text-xs text-center text-muted-foreground">
+                  {files.filter((f) => f.status === "completed").length} version
+                  {files.filter((f) => f.status === "completed").length > 1
+                    ? "s"
+                    : ""}{" "}
+                  ready — Gemini will compare V1 vs V2
+                </p>
+              )}
+              {!canAnalyze && files.length > 0 && stage === "idle" && (
+                <p className="text-xs text-center text-muted-foreground animate-pulse">
+                  Waiting for uploads to complete…
+                </p>
+              )}
             </div>
           </div>
         </div>

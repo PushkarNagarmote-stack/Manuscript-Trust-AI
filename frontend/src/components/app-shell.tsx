@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutDashboard,
   FolderOpen,
@@ -15,6 +15,7 @@ import {
   Bell,
   LogOut,
   User,
+  Brain,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getSession, logoutUser, UserSession } from "@/lib/auth";
@@ -23,6 +24,7 @@ const NAV_ITEMS = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/projects", label: "Projects", icon: FolderOpen },
   { href: "/upload", label: "Upload", icon: UploadCloud },
+  { href: "/ai-analysis", label: "AI Analysis", icon: Brain },
   { href: "/timeline", label: "Timeline", icon: History },
   { href: "/comparison", label: "Comparison", icon: GitCompare },
   { href: "/trust-report", label: "Trust Report", icon: ShieldCheck },
@@ -30,7 +32,16 @@ const NAV_ITEMS = [
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
   const [session, setSession] = useState<UserSession | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+
+  const handleSearchSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (searchQuery.trim()) {
+      router.push(`/projects?q=${encodeURIComponent(searchQuery.trim())}`);
+    }
+  };
 
   useEffect(() => {
     const s = getSession();
@@ -108,14 +119,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* Top bar */}
       <header className="fixed top-0 right-0 w-[calc(100%-280px)] h-12 bg-background/90 backdrop-blur-xl border-b border-border flex justify-between items-center px-4 z-40">
         <div className="flex items-center w-1/3">
-          <div className="relative w-full max-w-md flex items-center bg-muted h-8 rounded-lg px-3 border border-border focus-within:ring-2 focus-within:ring-primary transition-all">
+          <form onSubmit={handleSearchSubmit} className="relative w-full max-w-md flex items-center bg-muted h-8 rounded-lg px-3 border border-border focus-within:ring-2 focus-within:ring-primary transition-all">
             <Search className="h-4 w-4 text-muted-foreground mr-2 shrink-0" />
             <input
               type="text"
-              placeholder="Search projects or versions..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search projects or versions (press Enter)..."
               className="bg-transparent border-none outline-none w-full text-sm text-foreground placeholder:text-muted-foreground p-0 h-full focus:ring-0"
             />
-          </div>
+          </form>
         </div>
 
         <div className="flex-1 text-center hidden md:block">

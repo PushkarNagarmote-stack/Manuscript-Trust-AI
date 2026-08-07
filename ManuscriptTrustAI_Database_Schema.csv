@@ -1,0 +1,117 @@
+Table,Column,Type,Description
+users,id,UUID PK,Primary Key
+users,name,VARCHAR(200),Full Name
+users,email,VARCHAR UNIQUE,Login Email
+users,password_hash,TEXT,Argon2 Password Hash
+users,role_id,UUID FK,FK -> roles
+users,organization_id,UUID FK,FK -> organizations
+users,is_verified,BOOLEAN,Email Verified
+users,profile_image,TEXT,Profile Image
+users,last_login,TIMESTAMP,Last Login
+users,created_at,TIMESTAMP,Created Time
+users,updated_at,TIMESTAMP,Updated Time
+roles,id,UUID PK,Primary Key
+roles,role_name,VARCHAR,Admin/Editor/Reviewer/Viewer
+roles,description,TEXT,Role Description
+permissions,id,UUID PK,Primary Key
+permissions,permission_name,VARCHAR,Permission Name
+role_permissions,role_id,UUID FK,FK -> roles
+role_permissions,permission_id,UUID FK,FK -> permissions
+organizations,id,UUID PK,Primary Key
+organizations,name,VARCHAR,Organization Name
+organizations,owner_id,UUID FK,Owner User
+organizations,plan,VARCHAR,Subscription Plan
+projects,id,UUID PK,Primary Key
+projects,organization_id,UUID FK,FK -> organizations
+projects,owner_id,UUID FK,FK -> users
+projects,project_name,VARCHAR,Project Name
+projects,description,TEXT,Description
+projects,status,ENUM,ACTIVE/ARCHIVED/COMPLETED
+projects,analysis_status,ENUM,Analysis State
+projects,trust_score,FLOAT,Overall Trust Score
+project_members,project_id,UUID FK,FK -> projects
+project_members,user_id,UUID FK,FK -> users
+project_members,role,ENUM,Member Role
+documents,id,UUID PK,Primary Key
+documents,project_id,UUID FK,FK -> projects
+documents,original_filename,VARCHAR,Original File
+documents,stored_filename,VARCHAR,Stored File
+documents,mime_type,VARCHAR,File Type
+documents,file_size,BIGINT,File Size
+documents,storage_path,TEXT,Object Storage Path
+documents,file_hash,TEXT,SHA256 Hash
+document_versions,id,UUID PK,Primary Key
+document_versions,document_id,UUID FK,FK -> documents
+document_versions,version_number,INTEGER,Version Number
+document_versions,manual_order,INTEGER,Manual Sequence
+document_versions,is_candidate_final,BOOLEAN,Candidate Final
+document_metadata,id,UUID PK,Primary Key
+document_metadata,version_id,UUID FK,FK -> document_versions
+document_metadata,page_count,INTEGER,Pages
+document_metadata,word_count,INTEGER,Words
+document_metadata,language,VARCHAR,Language
+extracted_text,id,UUID PK,Primary Key
+extracted_text,version_id,UUID FK,FK -> document_versions
+extracted_text,raw_text,LONGTEXT,Extracted Text
+extracted_text,normalized_text,LONGTEXT,Normalized Text
+document_warnings,id,UUID PK,Primary Key
+document_warnings,version_id,UUID FK,FK -> document_versions
+document_warnings,warning_type,VARCHAR,Warning
+change_analysis,id,UUID PK,Primary Key
+change_analysis,from_version,UUID FK,Source Version
+change_analysis,to_version,UUID FK,Target Version
+change_analysis,overall_confidence,FLOAT,Confidence
+changes,id,UUID PK,Primary Key
+changes,analysis_id,UUID FK,FK -> change_analysis
+changes,change_type,ENUM,Added/Removed/Modified/etc
+changes,old_content,LONGTEXT,Old Content
+changes,new_content,LONGTEXT,New Content
+changes,confidence,FLOAT,Confidence
+change_evidence,id,UUID PK,Primary Key
+change_evidence,change_id,UUID FK,FK -> changes
+change_evidence,evidence_text,LONGTEXT,Evidence
+corrections,id,UUID PK,Primary Key
+corrections,project_id,UUID FK,FK -> projects
+corrections,correction_text,LONGTEXT,Correction
+correction_tracking,id,UUID PK,Primary Key
+correction_tracking,correction_id,UUID FK,FK -> corrections
+correction_tracking,version_id,UUID FK,FK -> document_versions
+correction_tracking,status,ENUM,Applied/Reverted/etc
+correction_tracking,confidence,FLOAT,Confidence
+correction_timeline,id,UUID PK,Primary Key
+correction_timeline,tracking_id,UUID FK,FK -> correction_tracking
+final_comparison,id,UUID PK,Primary Key
+final_comparison,candidate_a,UUID FK,Version A
+final_comparison,candidate_b,UUID FK,Version B
+final_comparison,winner,UUID FK,Winner
+final_comparison_details,id,UUID PK,Primary Key
+final_comparison_details,comparison_id,UUID FK,FK -> final_comparison
+recommendations,id,UUID PK,Primary Key
+recommendations,project_id,UUID FK,FK -> projects
+recommendations,recommended_version,UUID FK,Recommended Version
+recommendations,confidence,FLOAT,Confidence
+trust_reports,id,UUID PK,Primary Key
+trust_reports,project_id,UUID FK,FK -> projects
+trust_reports,report_path,TEXT,PDF Path
+report_sections,id,UUID PK,Primary Key
+report_sections,report_id,UUID FK,FK -> trust_reports
+ai_analysis,id,UUID PK,Primary Key
+ai_analysis,project_id,UUID FK,FK -> projects
+ai_analysis,status,ENUM,Job Status
+ai_models,id,UUID PK,Primary Key
+ai_models,model_name,VARCHAR,AI Model
+audit_logs,id,UUID PK,Primary Key
+audit_logs,user_id,UUID FK,FK -> users
+audit_logs,project_id,UUID FK,FK -> projects
+audit_logs,action,VARCHAR,Action
+login_history,id,UUID PK,Primary Key
+login_history,user_id,UUID FK,FK -> users
+login_history,ip_address,VARCHAR,IP Address
+login_history,device,VARCHAR,Device
+api_tokens,id,UUID PK,Primary Key
+api_tokens,user_id,UUID FK,FK -> users
+api_tokens,token,TEXT,Refresh Token
+api_tokens,expires_at,TIMESTAMP,Expiry
+system_settings,id,UUID PK,Primary Key
+system_settings,setting_key,VARCHAR,Key
+system_settings,setting_value,TEXT,Value

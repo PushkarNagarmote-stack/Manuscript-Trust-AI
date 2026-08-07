@@ -95,16 +95,16 @@ export default function LoginPage() {
     <main className="min-h-screen flex items-center justify-center relative overflow-hidden bg-background py-12">
       {/* Background ambient lighting */}
       <div className="absolute inset-0 z-0 pointer-events-none">
-        <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-primary opacity-20 rounded-full blur-[120px] mix-blend-screen" />
-        <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-accent opacity-20 rounded-full blur-[120px] mix-blend-screen" />
+        <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-primary opacity-20 rounded-full blur-[120px] mix-blend-screen animate-float" />
+        <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-accent opacity-20 rounded-full blur-[120px] mix-blend-screen animate-float stagger-2" />
       </div>
 
       {/* Main Container */}
-      <div className="relative z-10 w-full max-w-[480px] px-6">
-        <div className="bg-card/90 backdrop-blur-xl border border-border rounded-2xl p-6 sm:p-8 shadow-2xl transition-all">
+      <div className="relative z-10 w-full max-w-[480px] px-6 animate-slide-up">
+        <div className="bg-card/90 backdrop-blur-xl border border-border rounded-2xl p-6 sm:p-8 shadow-2xl transition-all duration-300 hover:border-primary/40">
           {/* Header */}
           <div className="flex flex-col items-center text-center mb-6">
-            <div className="h-14 w-14 mb-3 rounded-xl bg-primary/20 flex items-center justify-center border border-primary/30 shadow-inner">
+            <div className="h-14 w-14 mb-3 rounded-xl bg-primary/20 flex items-center justify-center border border-primary/30 shadow-inner animate-pulse-glow">
               <ShieldCheck className="h-7 w-7 text-primary" />
             </div>
             <h1 className="text-3xl font-extrabold text-foreground tracking-tight">

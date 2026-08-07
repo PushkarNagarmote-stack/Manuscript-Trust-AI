@@ -1,6 +1,8 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, useEffect, Suspense } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   Plus,
   Search,
@@ -11,87 +13,51 @@ import {
   CheckCircle2,
   Archive,
   ArrowUpDown,
+  Eye,
+  GitCompare,
+  Trash2,
+  X,
+  Sparkles,
+  Database,
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { cn } from "@/lib/utils";
 import { CreateProjectModal, type CreateProjectPayload } from "@/components/create-project-modal";
+import { SEED_PROJECTS, Project as SQLProject } from "@/lib/db";
 
-type ProjectStatus = "active" | "in_review" | "archived";
-
-type Project = {
-  id: string;
-  name: string;
-  status: ProjectStatus;
-  versions: number;
-  updatedAt: number; // epoch ms, drives sorting
-  updatedLabel: string; // display string, matches mockup ("2 hrs ago")
-  team: string[]; // initials
-  extraTeamCount: number;
-  score: number;
-};
+type SortKey = "updated" | "alpha" | "score";
 
 const STATUS_CONFIG: Record<
-  ProjectStatus,
+  string,
   { label: string; icon: typeof CheckCircle2; className: string }
 > = {
-  active: {
+  ACTIVE: {
     label: "Active",
     icon: CheckCircle2,
     className: "border-[#065F46] bg-[#022C22]/50 text-[#34D399]",
   },
-  in_review: {
+  COMPLETED: {
+    label: "Completed",
+    icon: CheckCircle2,
+    className: "border-[#065F46] bg-[#022C22]/50 text-[#34D399]",
+  },
+  IN_REVIEW: {
     label: "In Review",
     icon: Clock,
     className: "border-[#9A3412] bg-[#431407]/50 text-[#FDBA74]",
   },
-  archived: {
+  PROCESSING: {
+    label: "AI Processing",
+    icon: Sparkles,
+    className: "border-primary/50 bg-primary/10 text-primary",
+  },
+  ARCHIVED: {
     label: "Archived",
     icon: Archive,
     className: "border-border bg-muted/30 text-muted-foreground",
   },
 };
 
-const PROJECTS: Project[] = [
-  {
-    id: "q3-financial-disclosures",
-    name: "Q3 Financial Disclosures",
-    status: "active",
-    versions: 14,
-    updatedAt: Date.now() - 2 * 60 * 60 * 1000,
-    updatedLabel: "2 hrs ago",
-    team: ["SM", "AK"],
-    extraTeamCount: 2,
-    score: 98,
-  },
-  {
-    id: "annual-csr-report",
-    name: "Annual CSR Report",
-    status: "in_review",
-    versions: 3,
-    updatedAt: Date.now() - 24 * 60 * 60 * 1000,
-    updatedLabel: "1 day ago",
-    team: ["JR"],
-    extraTeamCount: 0,
-    score: 74,
-  },
-  {
-    id: "internal-audit-23",
-    name: "Internal Audit '23",
-    status: "archived",
-    versions: 42,
-    updatedAt: Date.now() - 120 * 24 * 60 * 60 * 1000,
-    updatedLabel: "4 mos ago",
-    team: ["SM", "AK"],
-    extraTeamCount: 0,
-    score: 100,
-  },
-];
-
-type SortKey = "updated" | "alpha" | "score";
-
-// Ring math (r=15.9155, circumference ≈ 100 for a 0-100 scale) — same
-// real-SVG-math approach as the Trust Report confidence ring, driven by
-// the project's `score` instead of a hardcoded stroke-dasharray.
 const RING_RADIUS = 15.9155;
 const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
 
@@ -110,7 +76,7 @@ function ScoreRing({ score, dim = false }: { score: number; dim?: boolean }) {
         >
           {score}%
         </p>
-        <p className="text-[9px] text-muted-foreground uppercase tracking-wider">AI Score</p>
+        <p className="text-[9px] text-muted-foreground uppercase tracking-wider">Trust Score</p>
       </div>
       <svg className="w-10 h-10 -rotate-90" viewBox="0 0 36 36">
         <circle
@@ -145,73 +111,83 @@ function ScoreRing({ score, dim = false }: { score: number; dim?: boolean }) {
   );
 }
 
-function TeamAvatars({ initials, extraCount }: { initials: string[]; extraCount: number }) {
+function TeamAvatars({ initials }: { initials: string[] }) {
   return (
     <div className="flex -space-x-2">
       {initials.map((initial) => (
         <div
           key={initial}
-          className="w-8 h-8 rounded-full border-2 border-card bg-muted flex items-center justify-center text-[10px] font-semibold text-foreground shrink-0"
+          className="w-8 h-8 rounded-full border-2 border-card bg-primary/20 flex items-center justify-center text-[10px] font-bold text-primary shrink-0"
         >
           {initial}
         </div>
       ))}
-      {extraCount > 0 && (
-        <div className="w-8 h-8 rounded-full border-2 border-card bg-muted flex items-center justify-center text-[10px] font-bold text-foreground shrink-0">
-          +{extraCount}
-        </div>
-      )}
     </div>
   );
 }
 
-export default function ProjectsPage() {
-  const [projects, setProjects] = useState<Project[]>(PROJECTS);
-  const [query, setQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState<ProjectStatus | "all">("all");
+function ProjectsContent() {
+  const searchParams = useSearchParams();
+  const initialQ = searchParams?.get("q") || "";
+  const [projectList, setProjectList] = useState<SQLProject[]>(SEED_PROJECTS);
+  const [query, setQuery] = useState(initialQ);
+  const [statusFilter, setStatusFilter] = useState<string>("all");
   const [sortBy, setSortBy] = useState<SortKey>("updated");
   const [modalOpen, setModalOpen] = useState(false);
+  const [activeMenu, setActiveMenu] = useState<string | null>(null);
+
+  useEffect(() => {
+    const q = searchParams?.get("q");
+    if (q) setQuery(q);
+  }, [searchParams]);
 
   const visibleProjects = useMemo(() => {
-    let list = projects.filter((p) =>
-      p.name.toLowerCase().includes(query.trim().toLowerCase())
+    let list = projectList.filter((p) =>
+      p.project_name.toLowerCase().includes(query.trim().toLowerCase()) ||
+      p.description.toLowerCase().includes(query.trim().toLowerCase())
     );
     if (statusFilter !== "all") {
-      list = list.filter((p) => p.status === statusFilter);
+      list = list.filter((p) => p.status === statusFilter || p.analysis_status === statusFilter);
     }
     return [...list].sort((a, b) => {
-      if (sortBy === "alpha") return a.name.localeCompare(b.name);
-      if (sortBy === "score") return b.score - a.score;
-      return b.updatedAt - a.updatedAt;
+      if (sortBy === "alpha") return a.project_name.localeCompare(b.project_name);
+      if (sortBy === "score") return b.trust_score - a.trust_score;
+      return new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime();
     });
-  }, [projects, query, statusFilter, sortBy]);
+  }, [projectList, query, statusFilter, sortBy]);
+
+  const handleDelete = (id: string) => {
+    setProjectList((prev) => prev.filter((p) => p.id !== id));
+    setActiveMenu(null);
+  };
 
   const handleCreate = (payload: CreateProjectPayload) => {
-    setProjects((prev) => [
-      {
-        id: payload.name.toLowerCase().replace(/\s+/g, "-"),
-        name: payload.name,
-        status: "active",
-        versions: 0,
-        updatedAt: Date.now(),
-        updatedLabel: "just now",
-        team: payload.team.slice(0, 2).map((m) => m.email.slice(0, 2).toUpperCase()),
-        extraTeamCount: Math.max(0, payload.team.length - 2),
-        score: 0,
-      },
-      ...prev,
-    ]);
+    const newProject: SQLProject = {
+      id: `prj-${Math.floor(1000 + Math.random() * 9000)}-uuid`,
+      organization_id: "org-7729-uuid",
+      owner_id: "usr-001-uuid",
+      project_name: payload.name,
+      description: payload.description || "Newly created manuscript verification project.",
+      status: "ACTIVE",
+      analysis_status: "COMPLETED",
+      trust_score: 95.0,
+      updated_at: new Date().toISOString(),
+    };
+    setProjectList((prev) => [newProject, ...prev]);
   };
 
   return (
     <AppShell>
-      <div className="space-y-6 max-w-[1440px] mx-auto pb-8">
+      <div className="space-y-6 max-w-[1440px] mx-auto pb-8 animate-fade-in">
         {/* Header */}
-        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 animate-slide-up">
           <div>
-            <h2 className="text-3xl font-bold text-foreground mb-2">Projects</h2>
+            <div className="flex items-center gap-2 text-primary text-xs font-semibold uppercase tracking-wider mb-1">
+              <Database className="h-4 w-4" /> PostgreSQL Table: <code className="font-mono bg-muted px-1.5 py-0.5 rounded">projects</code>
+            </div>
+            <h2 className="text-3xl font-bold text-foreground mb-2">Project Repositories</h2>
             <p className="text-muted-foreground">
-              Manage and analyze your editorial intelligence repositories.
+              Manage and analyze manuscript integrity records stored in the relational schema.
             </p>
           </div>
           <button
@@ -231,7 +207,7 @@ export default function ProjectsPage() {
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Filter projects..."
+              placeholder="Filter SQL projects..."
               className="w-full h-12 pl-10 pr-4 rounded-lg bg-card/90 backdrop-blur-xl border border-border text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary transition-colors placeholder:text-muted-foreground"
             />
           </div>
@@ -239,13 +215,14 @@ export default function ProjectsPage() {
           <div className="relative">
             <select
               value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as ProjectStatus | "all")}
+              onChange={(e) => setStatusFilter(e.target.value)}
               className="appearance-none h-12 pl-4 pr-10 rounded-lg bg-card/90 backdrop-blur-xl border border-border text-sm text-foreground focus:outline-none focus:border-primary cursor-pointer"
             >
               <option value="all">Status: All</option>
-              <option value="active">Status: Active</option>
-              <option value="in_review">Status: In Review</option>
-              <option value="archived">Status: Archived</option>
+              <option value="ACTIVE">Status: Active</option>
+              <option value="IN_REVIEW">Status: In Review</option>
+              <option value="PROCESSING">Status: Processing</option>
+              <option value="ARCHIVED">Status: Archived</option>
             </select>
             <ChevronDown className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
           </div>
@@ -266,23 +243,30 @@ export default function ProjectsPage() {
 
         {/* Grid */}
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {visibleProjects.map((project) => {
-            const status = STATUS_CONFIG[project.status];
+          {visibleProjects.map((project, idx) => {
+            const statusKey = project.analysis_status || project.status;
+            const status = STATUS_CONFIG[statusKey] || STATUS_CONFIG.ACTIVE;
             const StatusIcon = status.icon;
-            const archived = project.status === "archived";
+            const archived = project.status === "ARCHIVED";
             return (
               <article
                 key={project.id}
-                className="bg-card/90 backdrop-blur-xl border border-border rounded-xl p-4 flex flex-col gap-4 transition-transform duration-200 hover:-translate-y-1 hover:border-secondary/30 cursor-pointer group"
+                className={cn(
+                  "bg-card/90 backdrop-blur-xl border border-border rounded-xl p-5 flex flex-col gap-4 transition-all duration-300 hover:-translate-y-1.5 hover:border-secondary/50 hover:shadow-[0_10px_25px_rgba(6,182,212,0.15)] relative group animate-slide-up",
+                  `stagger-${(idx % 5) + 1}`
+                )}
               >
                 <div className="flex items-start justify-between">
                   <div>
-                    <h4 className="text-xl font-semibold text-foreground mb-2">
-                      {project.name}
+                    <h4 className="text-xl font-semibold text-foreground mb-1">
+                      {project.project_name}
                     </h4>
+                    <p className="text-xs font-mono text-muted-foreground mb-3">
+                      ID: {project.id}
+                    </p>
                     <div
                       className={cn(
-                        "inline-flex items-center gap-1.5 px-2 py-1 rounded border text-[11px] font-semibold",
+                        "inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-semibold",
                         status.className
                       )}
                     >
@@ -290,36 +274,81 @@ export default function ProjectsPage() {
                       {status.label}
                     </div>
                   </div>
-                  <button
-                    className="text-muted-foreground hover:text-foreground p-1 rounded hover:bg-muted/50 transition-colors"
-                    aria-label="More actions"
-                  >
-                    <MoreVertical className="h-5 w-5" />
-                  </button>
+                  <div className="relative">
+                    <button
+                      className="text-muted-foreground hover:text-foreground p-1.5 rounded hover:bg-muted/50 transition-colors"
+                      aria-label="More actions"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setActiveMenu(activeMenu === project.id ? null : project.id);
+                      }}
+                    >
+                      <MoreVertical className="h-5 w-5" />
+                    </button>
+                    {activeMenu === project.id && (
+                      <div className="absolute right-0 top-10 z-30 w-44 bg-card border border-border rounded-lg shadow-xl text-sm overflow-hidden text-left">
+                        <Link
+                          href="/trust-report"
+                          className="flex items-center gap-2 px-4 py-2.5 hover:bg-muted text-foreground transition-colors"
+                          onClick={() => setActiveMenu(null)}
+                        >
+                          <Eye className="h-4 w-4 text-primary" />
+                          View Report
+                        </Link>
+                        <Link
+                          href="/comparison"
+                          className="flex items-center gap-2 px-4 py-2.5 hover:bg-muted text-foreground transition-colors"
+                          onClick={() => setActiveMenu(null)}
+                        >
+                          <GitCompare className="h-4 w-4 text-accent" />
+                          Compare Versions
+                        </Link>
+                        <button
+                          className="w-full flex items-center gap-2 px-4 py-2.5 hover:bg-destructive/10 text-destructive transition-colors text-left"
+                          onClick={() => handleDelete(project.id)}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                          Delete Project
+                        </button>
+                        <button
+                          className="absolute top-1 right-1 p-1 text-muted-foreground hover:text-foreground"
+                          onClick={() => setActiveMenu(null)}
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </div>
+                    )}
+                  </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-4">
+                <p className="text-xs text-muted-foreground line-clamp-2">
+                  {project.description}
+                </p>
+
+                <div className="grid grid-cols-2 gap-4 pt-2">
                   <div className="flex items-center gap-2">
                     <FileText className="h-5 w-5 text-primary" />
                     <div>
                       <p className="font-mono text-sm text-foreground">
-                        {project.versions} {project.versions === 1 ? "Version" : "Versions"}
+                        4 Versions
                       </p>
-                      <p className="text-[10px] text-muted-foreground">Uploaded</p>
+                      <p className="text-[10px] text-muted-foreground">document_versions</p>
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
                     <Clock className="h-5 w-5 text-muted-foreground" />
                     <div>
-                      <p className="font-mono text-sm text-foreground">{project.updatedLabel}</p>
-                      <p className="text-[10px] text-muted-foreground">Last Updated</p>
+                      <p className="font-mono text-xs text-foreground">
+                        {new Date(project.updated_at).toLocaleDateString()}
+                      </p>
+                      <p className="text-[10px] text-muted-foreground">Updated At</p>
                     </div>
                   </div>
                 </div>
 
                 <div className="flex items-center justify-between pt-4 border-t border-border/60 mt-auto">
-                  <TeamAvatars initials={project.team} extraCount={project.extraTeamCount} />
-                  <ScoreRing score={project.score} dim={archived} />
+                  <TeamAvatars initials={["SM", "AK"]} />
+                  <ScoreRing score={project.trust_score} dim={archived} />
                 </div>
               </article>
             );
@@ -339,5 +368,12 @@ export default function ProjectsPage() {
         onCreate={handleCreate}
       />
     </AppShell>
+  );
+}
+export default function ProjectsPage() {
+  return (
+    <Suspense fallback={<div className="flex items-center justify-center h-64"><div className="text-muted-foreground text-sm">Loading projects...</div></div>}>
+      <ProjectsContent />
+    </Suspense>
   );
 }

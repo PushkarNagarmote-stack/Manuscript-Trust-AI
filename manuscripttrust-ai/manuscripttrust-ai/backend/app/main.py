@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import os
+
+from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+load_dotenv()  # loads backend/.env so GEMINI_API_KEY is available
+
 from app.database import Base, engine
 from app.routers import auth, jobs, reports, timeline
+from app.routers.ai import router as ai_router
 from app.seed_data import seed
 
 Base.metadata.create_all(bind=engine)
@@ -38,6 +44,7 @@ app.include_router(auth.router)
 app.include_router(jobs.router)
 app.include_router(reports.router)
 app.include_router(timeline.router)
+app.include_router(ai_router)
 
 
 @app.get("/")

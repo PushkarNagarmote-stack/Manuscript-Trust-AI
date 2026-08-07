@@ -1,3 +1,7 @@
+"""SQLAlchemy models for ManuscriptTrust AI
+Strictly implementing ManuscriptTrustAI_Database_Schema.csv (29 tables)
+"""
+
 from datetime import datetime
 from sqlalchemy import (
     Column,
@@ -7,130 +11,302 @@ from sqlalchemy import (
     Boolean,
     DateTime,
     Text,
+    BigInteger,
     ForeignKey,
 )
 from sqlalchemy.orm import relationship
 from .database import Base
 
 
+class Role(Base):
+    __tablename__ = "roles"
+
+    id = Column(String, primary_key=True, index=True)
+    role_name = Column(String, nullable=False)
+    description = Column(Text, default="")
+
+    users = relationship("User", back_populates="role")
+
+
+class Permission(Base):
+    __tablename__ = "permissions"
+
+    id = Column(String, primary_key=True, index=True)
+    permission_name = Column(String, nullable=False)
+
+
+class RolePermission(Base):
+    __tablename__ = "role_permissions"
+
+    role_id = Column(String, ForeignKey("roles.id"), primary_key=True)
+    permission_id = Column(String, ForeignKey("permissions.id"), primary_key=True)
+
+
+class Organization(Base):
+    __tablename__ = "organizations"
+
+    id = Column(String, primary_key=True, index=True)
+    name = Column(String, nullable=False)
+    owner_id = Column(String, nullable=True)
+    plan = Column(String, default="Enterprise")
+
+    users = relationship("User", back_populates="organization")
+    projects = relationship("Project", back_populates="organization")
+
+
 class User(Base):
     __tablename__ = "users"
 
-    id = Column(Integer, primary_key=True, index=True)
+    id = Column(String, primary_key=True, index=True)
+    name = Column(String, nullable=False)
     email = Column(String, unique=True, index=True, nullable=False)
-    password_hash = Column(String, nullable=False)
-    role = Column(String, nullable=False, default="editor")  # admin, editor, reviewer
+    password_hash = Column(Text, nullable=False)
+    role_id = Column(String, ForeignKey("roles.id"), nullable=True)
+    organization_id = Column(String, ForeignKey("organizations.id"), nullable=True)
+    is_verified = Column(Boolean, default=True)
+    profile_image = Column(Text, default="")
+    last_login = Column(DateTime, default=datetime.utcnow)
     created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow)
 
-    projects = relationship("Project", back_populates="owner")
+    role = relationship("Role", back_populates="users")
+    organization = relationship("Organization", back_populates="users")
+    owned_projects = relationship("Project", back_populates="owner")
 
 
 class Project(Base):
     __tablename__ = "projects"
 
-    id = Column(Integer, primary_key=True, index=True)
-    title = Column(String, nullable=False)
-    owner_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    id = Column(String, primary_key=True, index=True)
+    organization_id = Column(String, ForeignKey("organizations.id"), nullable=False)
+    owner_id = Column(String, ForeignKey("users.id"), nullable=False)
+    project_name = Column(String, nullable=False)
     description = Column(Text, default="")
+    status = Column(String, default="ACTIVE")  # ACTIVE, ARCHIVED, COMPLETED
+    analysis_status = Column(String, default="COMPLETED")  # COMPLETED, PROCESSING, IN_REVIEW
+    trust_score = Column(Float, default=98.4)
     created_at = Column(DateTime, default=datetime.utcnow)
+    updated_at = Column(DateTime, default=datetime.utcnow)
 
-    owner = relationship("User", back_populates="projects")
-    versions = relationship(
-        "ManuscriptVersion",
-        back_populates="project",
-        cascade="all, delete-orphan",
-        order_by="ManuscriptVersion.sequence_order",
-    )
+    organization = relationship("Organization", back_populates="projects")
+    owner = relationship("User", back_populates="owned_projects")
+    documents = relationship("Document", back_populates="project", cascade="all, delete-orphan")
     corrections = relationship("Correction", back_populates="project", cascade="all, delete-orphan")
-    reports = relationship("TrustReport", back_populates="project", cascade="all, delete-orphan")
+    trust_reports = relationship("TrustReport", back_populates="project", cascade="all, delete-orphan")
 
 
-class ManuscriptVersion(Base):
-    __tablename__ = "manuscript_versions"
+class ProjectMember(Base):
+    __tablename__ = "project_members"
 
-    id = Column(Integer, primary_key=True, index=True)
-    project_id = Column(Integer, ForeignKey("projects.id"), nullable=False)
-    filename = Column(String, nullable=False)
-    file_type = Column(String, nullable=False)  # DOCX, PDF, EPUB, INDD, TXT
-    sequence_order = Column(Integer, nullable=False)
-    content_hash = Column(String, nullable=True)
-    extraction_warnings = Column(Text, default="")  # JSON text
-    text_snapshot = Column(Text, default="")  # normalized extracted text
+    project_id = Column(String, ForeignKey("projects.id"), primary_key=True)
+    user_id = Column(String, ForeignKey("users.id"), primary_key=True)
+    role = Column(String, default="Member")
+
+
+class Document(Base):
+    __tablename__ = "documents"
+
+    id = Column(String, primary_key=True, index=True)
+    project_id = Column(String, ForeignKey("projects.id"), nullable=False)
+    original_filename = Column(String, nullable=False)
+    stored_filename = Column(String, nullable=False)
+    mime_type = Column(String, nullable=False)
+    file_size = Column(BigInteger, default=0)
+    storage_path = Column(Text, default="")
+    file_hash = Column(Text, default="")
+
+    project = relationship("Project", back_populates="documents")
+    versions = relationship("DocumentVersion", back_populates="document", cascade="all, delete-orphan")
+
+
+class DocumentVersion(Base):
+    __tablename__ = "document_versions"
+
+    id = Column(String, primary_key=True, index=True)
+    document_id = Column(String, ForeignKey("documents.id"), nullable=False)
+    version_number = Column(Integer, nullable=False)
+    manual_order = Column(Integer, nullable=False)
+    is_candidate_final = Column(Boolean, default=False)
     created_at = Column(DateTime, default=datetime.utcnow)
 
-    project = relationship("Project", back_populates="versions")
+    document = relationship("Document", back_populates="versions")
+    metadata_rel = relationship("DocumentMetadata", back_populates="version", uselist=False)
+    text_rel = relationship("ExtractedText", back_populates="version", uselist=False)
+
+
+class DocumentMetadata(Base):
+    __tablename__ = "document_metadata"
+
+    id = Column(String, primary_key=True, index=True)
+    version_id = Column(String, ForeignKey("document_versions.id"), nullable=False)
+    page_count = Column(Integer, default=1)
+    word_count = Column(Integer, default=0)
+    language = Column(String, default="en-US")
+
+    version = relationship("DocumentVersion", back_populates="metadata_rel")
+
+
+class ExtractedText(Base):
+    __tablename__ = "extracted_text"
+
+    id = Column(String, primary_key=True, index=True)
+    version_id = Column(String, ForeignKey("document_versions.id"), nullable=False)
+    raw_text = Column(Text, default="")
+    normalized_text = Column(Text, default="")
+
+    version = relationship("DocumentVersion", back_populates="text_rel")
+
+
+class DocumentWarning(Base):
+    __tablename__ = "document_warnings"
+
+    id = Column(String, primary_key=True, index=True)
+    version_id = Column(String, ForeignKey("document_versions.id"), nullable=False)
+    warning_type = Column(String, nullable=False)
+
+
+class ChangeAnalysis(Base):
+    __tablename__ = "change_analysis"
+
+    id = Column(String, primary_key=True, index=True)
+    from_version = Column(String, ForeignKey("document_versions.id"), nullable=False)
+    to_version = Column(String, ForeignKey("document_versions.id"), nullable=False)
+    overall_confidence = Column(Float, default=0.95)
+
+
+class Change(Base):
+    __tablename__ = "changes"
+
+    id = Column(String, primary_key=True, index=True)
+    analysis_id = Column(String, ForeignKey("change_analysis.id"), nullable=False)
+    change_type = Column(String, nullable=False)  # Added, Removed, Modified, Relocated
+    old_content = Column(Text, default="")
+    new_content = Column(Text, default="")
+    confidence = Column(Float, default=0.90)
+
+
+class ChangeEvidence(Base):
+    __tablename__ = "change_evidence"
+
+    id = Column(String, primary_key=True, index=True)
+    change_id = Column(String, ForeignKey("changes.id"), nullable=False)
+    evidence_text = Column(Text, default="")
 
 
 class Correction(Base):
     __tablename__ = "corrections"
 
-    id = Column(Integer, primary_key=True, index=True)
-    project_id = Column(Integer, ForeignKey("projects.id"), nullable=False)
-    correction_text = Column(Text, nullable=False)  # intended fix (new target text)
-    original_text = Column(Text, default="")        # what it was meant to replace
-    importance = Column(String, default="medium")   # low, medium, high
-    status = Column(String, default="not_found")    # see CorrectionStatus
-    first_appeared_version = Column(Integer, nullable=True)  # sequence_order
-    final_outcome = Column(String, default="unresolved")
-    confidence = Column(Float, default=0.0)
-    notes = Column(Text, default="")
-    created_at = Column(DateTime, default=datetime.utcnow)
+    id = Column(String, primary_key=True, index=True)
+    project_id = Column(String, ForeignKey("projects.id"), nullable=False)
+    correction_text = Column(Text, nullable=False)
 
     project = relationship("Project", back_populates="corrections")
-    timeline_entries = relationship(
-        "CorrectionTimelineEntry",
-        back_populates="correction",
-        cascade="all, delete-orphan",
-        order_by="CorrectionTimelineEntry.sequence_order",
-    )
 
 
-class CorrectionTimelineEntry(Base):
-    __tablename__ = "correction_timeline_entries"
+class CorrectionTracking(Base):
+    __tablename__ = "correction_tracking"
 
-    id = Column(Integer, primary_key=True, index=True)
-    correction_id = Column(Integer, ForeignKey("corrections.id"), nullable=False)
-    sequence_order = Column(Integer, nullable=False)
-    version_id = Column(Integer, ForeignKey("manuscript_versions.id"), nullable=True)
-    state = Column(String, nullable=False)  # not_found, applied, retained, reverted, uncertain
-    matched_excerpt = Column(Text, default="")
-    similarity = Column(Float, default=0.0)
-    confidence = Column(Float, default=0.0)
-    evidence = Column(Text, default="")  # JSON string of evidence passages
-    updated_at = Column(DateTime, default=datetime.utcnow)
+    id = Column(String, primary_key=True, index=True)
+    correction_id = Column(String, ForeignKey("corrections.id"), nullable=False)
+    version_id = Column(String, ForeignKey("document_versions.id"), nullable=False)
+    status = Column(String, nullable=False)  # Applied, Retained, Reverted, Uncertain
+    confidence = Column(Float, default=0.90)
 
-    correction = relationship("Correction", back_populates="timeline_entries")
+
+class CorrectionTimeline(Base):
+    __tablename__ = "correction_timeline"
+
+    id = Column(String, primary_key=True, index=True)
+    tracking_id = Column(String, ForeignKey("correction_tracking.id"), nullable=False)
+
+
+class FinalComparison(Base):
+    __tablename__ = "final_comparison"
+
+    id = Column(String, primary_key=True, index=True)
+    candidate_a = Column(String, ForeignKey("document_versions.id"), nullable=False)
+    candidate_b = Column(String, ForeignKey("document_versions.id"), nullable=False)
+    winner = Column(String, ForeignKey("document_versions.id"), nullable=False)
+
+
+class FinalComparisonDetails(Base):
+    __tablename__ = "final_comparison_details"
+
+    id = Column(String, primary_key=True, index=True)
+    comparison_id = Column(String, ForeignKey("final_comparison.id"), nullable=False)
+
+
+class Recommendation(Base):
+    __tablename__ = "recommendations"
+
+    id = Column(String, primary_key=True, index=True)
+    project_id = Column(String, ForeignKey("projects.id"), nullable=False)
+    recommended_version = Column(String, ForeignKey("document_versions.id"), nullable=False)
+    confidence = Column(Float, default=0.98)
 
 
 class TrustReport(Base):
     __tablename__ = "trust_reports"
 
-    id = Column(Integer, primary_key=True, index=True)
-    project_id = Column(Integer, ForeignKey("projects.id"), nullable=False)
-    title = Column(String, nullable=False)
-    format = Column(String, default="pdf")
-    status = Column(String, default="pending")  # pending, generating, ready, error
-    file_path = Column(String, nullable=True)
-    summary = Column(Text, default="")  # JSON text: version summary, recommendation, etc.
-    created_at = Column(DateTime, default=datetime.utcnow)
-    completed_at = Column(DateTime, nullable=True)
+    id = Column(String, primary_key=True, index=True)
+    project_id = Column(String, ForeignKey("projects.id"), nullable=False)
+    report_path = Column(Text, default="")
 
-    project = relationship("Project", back_populates="reports")
+    project = relationship("Project", back_populates="trust_reports")
 
 
-class AnalysisJob(Base):
-    __tablename__ = "analysis_jobs"
+class ReportSection(Base):
+    __tablename__ = "report_sections"
 
-    id = Column(Integer, primary_key=True, index=True)
-    project_id = Column(Integer, ForeignKey("projects.id"), nullable=False)
-    job_type = Column(String, nullable=False)  # comparison, correction_tracking, recommendation, full_analysis
-    status = Column(String, default="queued")  # queued, running, completed, failed
-    progress = Column(Integer, default=0)        # 0-100
-    stage = Column(String, default="queued")     # current stage label
-    message = Column(Text, default="")
-    result = Column(Text, default="")            # JSON text result payload
-    error = Column(Text, default="")
-    celery_task_id = Column(String, nullable=True)
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-    completed_at = Column(DateTime, nullable=True)
+    id = Column(String, primary_key=True, index=True)
+    report_id = Column(String, ForeignKey("trust_reports.id"), nullable=False)
+
+
+class AIAnalysis(Base):
+    __tablename__ = "ai_analysis"
+
+    id = Column(String, primary_key=True, index=True)
+    project_id = Column(String, ForeignKey("projects.id"), nullable=False)
+    status = Column(String, default="COMPLETED")
+
+
+class AIModel(Base):
+    __tablename__ = "ai_models"
+
+    id = Column(String, primary_key=True, index=True)
+    model_name = Column(String, nullable=False)
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+
+    id = Column(String, primary_key=True, index=True)
+    user_id = Column(String, ForeignKey("users.id"), nullable=False)
+    project_id = Column(String, ForeignKey("projects.id"), nullable=True)
+    action = Column(String, nullable=False)
+
+
+class LoginHistory(Base):
+    __tablename__ = "login_history"
+
+    id = Column(String, primary_key=True, index=True)
+    user_id = Column(String, ForeignKey("users.id"), nullable=False)
+    ip_address = Column(String, default="127.0.0.1")
+    device = Column(String, default="Web Desktop Browser")
+
+
+class APIToken(Base):
+    __tablename__ = "api_tokens"
+
+    id = Column(String, primary_key=True, index=True)
+    user_id = Column(String, ForeignKey("users.id"), nullable=False)
+    token = Column(Text, nullable=False)
+    expires_at = Column(DateTime, nullable=False)
+
+
+class SystemSetting(Base):
+    __tablename__ = "system_settings"
+
+    id = Column(String, primary_key=True, index=True)
+    setting_key = Column(String, nullable=False)
+    setting_value = Column(Text, nullable=False)

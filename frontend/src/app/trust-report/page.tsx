@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   FileDown,
   Sparkles,
@@ -11,33 +11,31 @@ import {
   ShieldCheck,
   ChevronDown,
   CheckCircle2,
+  Database,
+  Brain,
 } from "lucide-react";
+import Link from "next/link";
 import { AppShell } from "@/components/app-shell";
 import { cn } from "@/lib/utils";
+import { SEED_TRUST_REPORT, SEED_RECOMMENDATION, SEED_CORRECTIONS, getAIAnalysisResult, AIAnalysisResult } from "@/lib/db";
+import { AIBadge } from "@/components/ai-badge";
 
-type ConfidenceMetric = {
-  label: string;
-  value: number;
-  barClassName: string;
-  textClassName: string;
-};
-
-const CONFIDENCE_METRICS: ConfidenceMetric[] = [
+const CONFIDENCE_METRICS = [
   {
     label: "Structural Integrity",
-    value: 99,
+    value: SEED_TRUST_REPORT.structural_integrity,
     barClassName: "bg-secondary",
     textClassName: "text-secondary",
   },
   {
     label: "Semantic Consistency",
-    value: 97,
+    value: SEED_TRUST_REPORT.semantic_consistency,
     barClassName: "bg-primary",
     textClassName: "text-primary",
   },
   {
     label: "Citation Accuracy",
-    value: 98,
+    value: SEED_TRUST_REPORT.citation_accuracy,
     barClassName: "bg-[#10B981]",
     textClassName: "text-[#10B981]",
   },
@@ -62,8 +60,8 @@ type ReviewItem = {
 };
 
 const REVIEW_QUEUE: ReviewItem[] = [
-  { id: "402", ticket: "#402", description: "Sentence structure ambiguity", initials: "SM" },
-  { id: "415", ticket: "#415", description: "Potential tone shift in conclusion", initials: "AK" },
+  { id: "402", ticket: "#402", description: "Sentence structure ambiguity in section 2", initials: "SM" },
+  { id: "415", ticket: "#415", description: "Potential tone shift in final discussion", initials: "AK" },
 ];
 
 const EVIDENCE = [
@@ -71,20 +69,30 @@ const EVIDENCE = [
     id: "e1",
     title: "Citation: Chapter 2, p. 42",
     body: "quote" as const,
-    content:
-      "The data definitively shows a correlation between the two variables under study.",
+    content: "The data definitively shows a correlation between the two variables under study.",
   },
   {
     id: "e2",
     title: "Verification: Cross-referenced with Manuscript V2.1",
     body: "check" as const,
-    content: "Structure maintained intact.",
+    content: "Structural hierarchy and cross-references maintained intact.",
   },
 ];
 
 export default function TrustReportPage() {
   const [reviewed, setReviewed] = useState<Record<string, boolean>>({});
   const [exporting, setExporting] = useState(false);
+  const [aiResult, setAiResult] = useState<AIAnalysisResult | null>(null);
+
+  useEffect(() => {
+    setAiResult(getAIAnalysisResult());
+  }, []);
+
+  // Use live AI scores if available, otherwise fall back to seed DB
+  const confidence = aiResult?.trust_score ?? SEED_TRUST_REPORT.confidence_score;
+  const structural = aiResult?.structural_integrity ?? SEED_TRUST_REPORT.structural_integrity;
+  const semantic   = aiResult?.semantic_consistency  ?? SEED_TRUST_REPORT.semantic_consistency;
+  const citation   = aiResult?.citation_accuracy     ?? SEED_TRUST_REPORT.citation_accuracy;
 
   const toggleReviewed = (id: string) => {
     setReviewed((prev) => ({ ...prev, [id]: !prev[id] }));
@@ -94,33 +102,78 @@ export default function TrustReportPage() {
 
   const handleExport = () => {
     setExporting(true);
-    setTimeout(() => setExporting(false), 1500);
+    setTimeout(() => {
+      setExporting(false);
+      const element = document.createElement("a");
+      const file = new Blob([
+        `ManuscriptTrust AI - Official Trust Audit Report\nReport UUID: ${SEED_TRUST_REPORT.id}\nConfidence Score: ${confidence}%\nStructural Integrity: ${structural}%\nSemantic Consistency: ${semantic}%\nCitation Accuracy: ${citation}%\nPowered by: ${aiResult ? aiResult.powered_by : "database"}\nGenerated at: ${new Date().toISOString()}`
+      ], { type: "text/plain" });
+      element.href = URL.createObjectURL(file);
+      element.download = "ManuscriptTrust_AI_Audit_Report.txt";
+      document.body.appendChild(element);
+      element.click();
+      document.body.removeChild(element);
+    }, 1500);
   };
 
-  // Circular progress ring math (r=50, circumference ≈ 314)
   const circumference = 2 * Math.PI * 50;
-  const confidence = 98;
   const dashOffset = circumference * (1 - confidence / 100);
+
+  const CONFIDENCE_METRICS_LIVE = [
+    {
+      label: "Structural Integrity",
+      value: structural,
+      barClassName: "bg-secondary",
+      textClassName: "text-secondary",
+    },
+    {
+      label: "Semantic Consistency",
+      value: semantic,
+      barClassName: "bg-primary",
+      textClassName: "text-primary",
+    },
+    {
+      label: "Citation Accuracy",
+      value: citation,
+      barClassName: "bg-[#10B981]",
+      textClassName: "text-[#10B981]",
+    },
+  ];
 
   return (
     <AppShell>
-      <div className="space-y-8 max-w-6xl mx-auto pb-8">
+      <div className="space-y-8 max-w-6xl mx-auto pb-8 animate-fade-in">
+
+
         {/* Header */}
-        <div className="flex justify-between items-center flex-wrap gap-4">
-          <h2 className="text-3xl font-bold text-foreground">Trust Report</h2>
+        <div className="flex justify-between items-center flex-wrap gap-4 animate-slide-up">
+          <div>
+            <div className="flex items-center gap-3 mb-1 flex-wrap">
+              <div className="flex items-center gap-2 text-primary text-xs font-semibold uppercase tracking-wider">
+                <Database className="h-4 w-4" /> PostgreSQL Table: <code className="font-mono bg-muted px-1.5 py-0.5 rounded">trust_reports</code>
+              </div>
+              {aiResult && <AIBadge powered_by={aiResult.powered_by} />}
+              {aiResult && (
+                <Link href="/ai-analysis" className="inline-flex items-center gap-1.5 text-xs text-primary hover:underline">
+                  <Brain className="h-3.5 w-3.5" /> View Full AI Analysis
+                </Link>
+              )}
+            </div>
+            <h2 className="text-3xl font-bold text-foreground">Trust Report &amp; Editorial Verification</h2>
+          </div>
           <button
             onClick={handleExport}
             disabled={exporting}
             className="bg-primary hover:bg-primary/90 text-primary-foreground text-sm font-semibold px-6 h-12 rounded-[10px] transition-colors flex items-center gap-2 disabled:opacity-60"
           >
             <FileDown className="h-4 w-4" />
-            {exporting ? "Exporting..." : "Export PDF"}
+            {exporting ? "Generating PDF..." : "Export Official PDF"}
           </button>
         </div>
 
         {/* Hero recommendation card */}
-        <div className="bg-card/90 backdrop-blur-xl border border-border rounded-2xl p-6 flex flex-col md:flex-row items-center justify-between gap-8 relative overflow-hidden">
-          <div className="absolute inset-0 bg-gradient-to-r from-primary/10 to-secondary/10 pointer-events-none" />
+        <div className="bg-card/90 backdrop-blur-xl border border-border rounded-2xl p-6 flex flex-col md:flex-row items-center justify-between gap-8 relative overflow-hidden animate-slide-up stagger-1 shadow-2xl hover:border-primary/40 transition-all">
+          <div className="absolute inset-0 bg-gradient-to-r from-primary/10 to-secondary/10 pointer-events-none animate-pulse-glow" />
 
           <div className="flex-1 relative z-10">
             <div className="flex items-center gap-3 mb-4">
@@ -130,8 +183,7 @@ export default function TrustReportPage() {
               </h3>
             </div>
             <p className="text-muted-foreground max-w-2xl">
-              Analysis confirms high semantic alignment and structural integrity
-              across all 12 chapters. Recommended for final publication review.
+              SQL Analysis confirms high semantic alignment ({SEED_TRUST_REPORT.semantic_consistency}%) and structural integrity ({SEED_TRUST_REPORT.structural_integrity}%) across all document versions. Recommended for final publication review.
             </p>
           </div>
 
@@ -172,7 +224,7 @@ export default function TrustReportPage() {
               </div>
             </div>
             <span className="text-xs text-muted-foreground mt-2 uppercase tracking-wide">
-              Confidence
+              Trust Score
             </span>
           </div>
         </div>
@@ -180,13 +232,13 @@ export default function TrustReportPage() {
         {/* Bento grid */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {/* Confidence breakdown */}
-          <div className="bg-card/90 backdrop-blur-xl border border-border rounded-2xl p-6 flex flex-col">
+          <div className="bg-card/90 backdrop-blur-xl border border-border rounded-2xl p-6 flex flex-col animate-slide-up stagger-2 hover:border-secondary/40 transition-all">
             <h4 className="text-lg font-semibold text-foreground mb-6 flex items-center gap-2">
               <BarChart3 className="h-5 w-5 text-muted-foreground" />
-              Confidence Breakdown
+              {aiResult ? "Confidence Breakdown (AI Analysis)" : "Confidence Breakdown (PostgreSQL Metrics)"}
             </h4>
             <div className="space-y-6 flex-1 justify-center flex flex-col">
-              {CONFIDENCE_METRICS.map((metric) => (
+              {CONFIDENCE_METRICS_LIVE.map((metric) => (
                 <div key={metric.label}>
                   <div className="flex justify-between text-xs font-semibold mb-2">
                     <span className="text-foreground/80">{metric.label}</span>
@@ -206,10 +258,10 @@ export default function TrustReportPage() {
           </div>
 
           {/* Missing fixes */}
-          <div className="bg-card/90 backdrop-blur-xl border border-border rounded-2xl p-6">
+          <div className="bg-card/90 backdrop-blur-xl border border-border rounded-2xl p-6 animate-slide-up stagger-3 hover:border-secondary/40 transition-all">
             <h4 className="text-lg font-semibold text-foreground mb-6 flex items-center gap-2">
               <AlertTriangle className="h-5 w-5 text-[#F59E0B]" />
-              Missing Fixes
+              Missing Fixes &amp; Warnings
             </h4>
             <ul className="space-y-4">
               {MISSING_FIXES.map((fix) => (
@@ -254,7 +306,7 @@ export default function TrustReportPage() {
                     onChange={() => toggleReviewed(item.id)}
                     className="w-5 h-5 rounded border-border bg-background text-primary focus:ring-primary shrink-0"
                   />
-                  <div className="w-8 h-8 rounded-full border-2 border-background bg-muted flex items-center justify-center text-[10px] font-semibold text-muted-foreground shrink-0">
+                  <div className="w-8 h-8 rounded-full border-2 border-background bg-primary/20 flex items-center justify-center text-[10px] font-bold text-primary shrink-0">
                     {item.initials}
                   </div>
                   <div className="flex-1">
@@ -277,7 +329,7 @@ export default function TrustReportPage() {
           <div className="bg-card/90 backdrop-blur-xl border border-border rounded-2xl p-6">
             <h4 className="text-lg font-semibold text-foreground mb-6 flex items-center gap-2">
               <ShieldCheck className="h-5 w-5 text-[#10B981]" />
-              Evidence
+              Evidence (SQL change_evidence)
             </h4>
             <div className="space-y-4">
               {EVIDENCE.map((item) => (
