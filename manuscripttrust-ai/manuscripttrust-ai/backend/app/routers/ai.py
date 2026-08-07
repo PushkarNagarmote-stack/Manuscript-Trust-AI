@@ -199,3 +199,45 @@ async def analyze_manuscripts(
             for r in result.recommendations
         ],
     )
+
+
+# ---------------------------------------------------------------------------
+# AI Assistant Chat Endpoint
+# ---------------------------------------------------------------------------
+
+class ChatMessage(BaseModel):
+    role: str  # "user" or "assistant"
+    content: str
+
+
+class ChatRequest(BaseModel):
+    message: str
+    history: Optional[list[ChatMessage]] = None
+    context: Optional[str] = None
+
+
+class ChatResponse(BaseModel):
+    reply: str
+    powered_by: str
+
+
+@router.post("/ai/chat", response_model=ChatResponse)
+async def chat_with_ai(body: ChatRequest):
+    """
+    Interactive editorial AI chat endpoint using Gemini 1.5 Flash.
+    """
+    if not body.message.strip():
+        raise HTTPException(status_code=400, detail="Message content cannot be empty.")
+
+    service = get_gemini_service()
+    history_dicts = [m.model_dump() for m in body.history] if body.history else []
+    reply = service.chat(
+        user_message=body.message,
+        history=history_dicts,
+        context=body.context,
+    )
+    return ChatResponse(
+        reply=reply,
+        powered_by="gemini" if service.is_ai_powered else "heuristic",
+    )
+

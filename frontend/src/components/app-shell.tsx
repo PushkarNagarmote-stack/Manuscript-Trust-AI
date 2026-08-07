@@ -16,15 +16,18 @@ import {
   LogOut,
   User,
   Brain,
+  Bot,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getSession, logoutUser, UserSession } from "@/lib/auth";
+import { AIAssistantWidget } from "@/components/ai-assistant-widget";
 
 const NAV_ITEMS = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/projects", label: "Projects", icon: FolderOpen },
   { href: "/upload", label: "Upload", icon: UploadCloud },
   { href: "/ai-analysis", label: "AI Analysis", icon: Brain },
+  { href: "/ai-assistant", label: "AI Assistant", icon: Bot },
   { href: "/timeline", label: "Timeline", icon: History },
   { href: "/comparison", label: "Comparison", icon: GitCompare },
   { href: "/trust-report", label: "Trust Report", icon: ShieldCheck },
@@ -171,6 +174,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <main className="ml-[280px] mt-12 p-6 max-w-[1600px] mx-auto min-h-[calc(100vh-3rem)]">
         {children}
       </main>
+
+      {/* Global Floating AI Assistant Widget */}
+      <AIAssistantWidget />
     </div>
   );
 }

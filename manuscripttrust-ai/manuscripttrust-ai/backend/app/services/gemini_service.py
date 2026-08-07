@@ -300,6 +300,42 @@ class GeminiService:
             logger.error("GeminiService: Gemini call failed — %s. Falling back.", exc)
             return _heuristic_fallback(original, revised)
 
+    def chat(self, user_message: str, history: list[dict] | None = None, context: str | None = None) -> str:
+        """
+        Interactive editorial chat powered by Gemini 1.5 Flash.
+        """
+        if not self._model:
+            return (
+                "I am currently running in offline demo mode. "
+                "To unlock real-time Gemini AI assistance for manuscript comparison, errata resolution, and editorial feedback, "
+                "please configure GEMINI_API_KEY in your backend/.env file."
+            )
+
+        system_instruction = (
+            "You are ManuscriptTrust AI Assistant, a world-class publishing editor, peer reviewer, and manuscript analyst. "
+            "You assist editors and researchers with manuscript version control, trust report analysis, errata tracking, "
+            "citation auditing, and stylistic improvements. Keep responses concise, insightful, professional, and formatted in markdown."
+        )
+
+        prompt_parts = [system_instruction]
+        if context:
+            prompt_parts.append(f"Current Context / Report Data:\n{context}")
+
+        if history:
+            for msg in history[-6:]:
+                role = "User" if msg.get("role") == "user" else "Assistant"
+                prompt_parts.append(f"{role}: {msg.get('content', '')}")
+
+        prompt_parts.append(f"User: {user_message}\nAssistant:")
+        full_prompt = "\n\n".join(prompt_parts)
+
+        try:
+            response = self._model.generate_content(full_prompt)
+            return response.text.strip()
+        except Exception as exc:
+            logger.error("Gemini Service Chat failed: %s", exc)
+            return f"Unable to process query: {exc}"
+
 
 # Singleton — import and call GeminiService() once per request context.
 _gemini_service: GeminiService | None = None
