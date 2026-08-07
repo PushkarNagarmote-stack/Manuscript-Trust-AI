@@ -53,46 +53,47 @@
 }
 
 :root {
-  --background: #020617;
-  --foreground: #F8FAFC;
-  --card: #0F172A;
-  --card-foreground: #F8FAFC;
-  --popover: #0F172A;
-  --popover-foreground: #F8FAFC;
+  /* ── Light Mode ── */
+  --background: #F8FAFC;
+  --foreground: #0F172A;
+  --card: #FFFFFF;
+  --card-foreground: #0F172A;
+  --popover: #FFFFFF;
+  --popover-foreground: #0F172A;
   --primary: #2563EB;
-  --primary-foreground: #F8FAFC;
-  --secondary: #1E293B;
-  --secondary-foreground: #F8FAFC;
-  --muted: #1E293B;
-  --muted-foreground: #94A3B8;
-  --accent: #06B6D4;
-  --accent-foreground: #020617;
-  --destructive: #EF4444;
-  --border: #1E293B;
-  --input: #1E293B;
+  --primary-foreground: #FFFFFF;
+  --secondary: #E2E8F0;
+  --secondary-foreground: #0F172A;
+  --muted: #F1F5F9;
+  --muted-foreground: #64748B;
+  --accent: #0891B2;
+  --accent-foreground: #FFFFFF;
+  --destructive: #DC2626;
+  --border: #E2E8F0;
+  --input: #E2E8F0;
   --ring: #2563EB;
   --chart-1: #2563EB;
-  --chart-2: #06B6D4;
-  --chart-3: #8B5CF6;
-  --chart-4: #22C55E;
-  --chart-5: #F59E0B;
+  --chart-2: #0891B2;
+  --chart-3: #7C3AED;
+  --chart-4: #16A34A;
+  --chart-5: #D97706;
   --radius: 0.625rem;
-  --sidebar: #0F172A;
-  --sidebar-foreground: #F8FAFC;
+  --sidebar: #FFFFFF;
+  --sidebar-foreground: #0F172A;
   --sidebar-primary: #2563EB;
-  --sidebar-primary-foreground: #F8FAFC;
-  --sidebar-accent: #1E293B;
-  --sidebar-accent-foreground: #F8FAFC;
-  --sidebar-border: #1E293B;
+  --sidebar-primary-foreground: #FFFFFF;
+  --sidebar-accent: #F1F5F9;
+  --sidebar-accent-foreground: #0F172A;
+  --sidebar-border: #E2E8F0;
   --sidebar-ring: #2563EB;
-
-  --ai-purple: #8B5CF6;
-  --success: #22C55E;
-  --warning: #F59E0B;
-  --error: #EF4444;
+  --ai-purple: #7C3AED;
+  --success: #16A34A;
+  --warning: #D97706;
+  --error: #DC2626;
 }
 
 .dark {
+  /* ── Dark Mode ── */
   --background: #020617;
   --foreground: #F8FAFC;
   --card: #0F172A;
@@ -124,12 +125,12 @@
   --sidebar-accent-foreground: #F8FAFC;
   --sidebar-border: #1E293B;
   --sidebar-ring: #2563EB;
-
   --ai-purple: #8B5CF6;
   --success: #22C55E;
   --warning: #F59E0B;
   --error: #EF4444;
 }
+
 
 @layer base {
   * {

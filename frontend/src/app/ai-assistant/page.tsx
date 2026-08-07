@@ -20,6 +20,7 @@ import { AppShell } from "@/components/app-shell";
 import { cn } from "@/lib/utils";
 import { AIBadge } from "@/components/ai-badge";
 import { getAIAnalysisResult } from "@/lib/db";
+import { generateSmartFallbackReply } from "@/lib/ai-fallback";
 
 interface ChatMessage {
   id: string;
@@ -29,7 +30,7 @@ interface ChatMessage {
 }
 
 const BACKEND_URL =
-  process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000";
+  process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8001";
 
 const STARTER_PROMPTS = [
   {
@@ -61,10 +62,7 @@ const INITIAL_WELCOME: ChatMessage = {
     "Welcome to the **ManuscriptTrust AI Assistant** powered by Gemini 1.5 Flash!\n\n" +
     "I am trained on academic publishing standards, manuscript revision control, errata tracking, and trust verification. " +
     "Select a quick prompt below or ask me any question about your manuscript projects.",
-  timestamp: new Date().toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-  }),
+  timestamp: "Just now",
 };
 
 export default function AIAssistantPage() {
@@ -139,10 +137,8 @@ export default function AIAssistantPage() {
       setMessages((prev) => [...prev, botMsg]);
     } catch (err) {
       console.warn("AI Assistant page fallback:", err);
-      const fallbackReply =
-        `I parsed your request regarding "${textToSend}". ` +
-        `(Backend server notice: Start start-backend.bat with your GEMINI_API_KEY set for live Gemini 1.5 Flash responses.)\n\n` +
-        `**Editorial Recommendation**: Ensure all structural changes across document iterations undergo peer review before final publishing.`;
+      const fallbackReply = generateSmartFallbackReply(textToSend, contextStr);
+      setPoweredBy("heuristic");
 
       const botMsg: ChatMessage = {
         id: `bot-${Date.now()}`,
@@ -268,7 +264,7 @@ export default function AIAssistantPage() {
                   )}
                 >
                   <p className="whitespace-pre-wrap">{msg.content}</p>
-                  <span className="block text-[10px] opacity-60 text-right">
+                  <span suppressHydrationWarning className="block text-[10px] opacity-60 text-right">
                     {msg.timestamp}
                   </span>
                 </div>

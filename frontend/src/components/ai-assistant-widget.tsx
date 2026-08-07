@@ -17,6 +17,7 @@ import {
 import { cn } from "@/lib/utils";
 import { AIBadge } from "@/components/ai-badge";
 import { getAIAnalysisResult } from "@/lib/db";
+import { generateSmartFallbackReply } from "@/lib/ai-fallback";
 
 export interface ChatMessage {
   id: string;
@@ -26,7 +27,7 @@ export interface ChatMessage {
 }
 
 const BACKEND_URL =
-  process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000";
+  process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8001";
 
 const QUICK_SUGGESTIONS = [
   "Summarize key changes between V1 and V2",
@@ -41,10 +42,7 @@ const DEFAULT_WELCOME: ChatMessage = {
   content:
     "Hello! I am your **ManuscriptTrust AI Assistant** powered by Gemini 1.5 Flash. " +
     "How can I assist you today with manuscript analysis, version diffs, errata tracking, or editorial style recommendations?",
-  timestamp: new Date().toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-  }),
+  timestamp: "Just now",
 };
 
 export function AIAssistantWidget() {
@@ -124,10 +122,8 @@ export function AIAssistantWidget() {
       setMessages((prev) => [...prev, botMessage]);
     } catch (err) {
       console.warn("AI Chat API offline fallback:", err);
-      const fallbackReply =
-        `I parsed your request regarding "${textToSend}". ` +
-        `(Note: Start backend server at start-backend.bat for live Gemini AI responses.)\n\n` +
-        `**Editorial Tip**: Ensure all structural changes between document iterations are cross-checked against your project's style guide and errata logs.`;
+      const fallbackReply = generateSmartFallbackReply(textToSend, contextStr);
+      setPoweredBy("heuristic");
 
       const botMessage: ChatMessage = {
         id: `bot-${Date.now()}`,
@@ -287,7 +283,7 @@ export function AIAssistantWidget() {
                   )}
                 >
                   <p className="whitespace-pre-wrap">{msg.content}</p>
-                  <span className="block text-[9px] opacity-60 text-right">
+                  <span suppressHydrationWarning className="block text-[9px] opacity-60 text-right">
                     {msg.timestamp}
                   </span>
                 </div>

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { useTheme, ThemeProvider } from "@/components/theme-provider";
 import {
   LayoutDashboard,
   FolderOpen,
@@ -17,6 +18,8 @@ import {
   User,
   Brain,
   Bot,
+  Sun,
+  Moon,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getSession, logoutUser, UserSession } from "@/lib/auth";
@@ -36,6 +39,8 @@ const NAV_ITEMS = [
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const { theme, setTheme } = useTheme();
+  const [mounted, setMounted] = useState(false);
   const [session, setSession] = useState<UserSession | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
 
@@ -47,6 +52,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   useEffect(() => {
+    setMounted(true);
     const s = getSession();
     setSession(s);
   }, []);
@@ -141,6 +147,23 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
 
         <div className="flex items-center gap-3">
+          {/* Dark / Light mode toggle */}
+          {mounted && (
+            <button
+              id="theme-toggle-btn"
+              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+              title={theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
+              className="relative text-muted-foreground hover:text-primary transition-all hover:bg-muted p-1.5 rounded-full flex items-center justify-center group"
+            >
+              <span className="sr-only">Toggle theme</span>
+              {theme === "dark" ? (
+                <Sun className="h-4 w-4 transition-transform group-hover:rotate-12 group-hover:scale-110" />
+              ) : (
+                <Moon className="h-4 w-4 transition-transform group-hover:-rotate-12 group-hover:scale-110" />
+              )}
+            </button>
+          )}
+
           <button className="text-muted-foreground hover:text-primary transition-colors hover:bg-muted p-1.5 rounded-full flex items-center justify-center">
             <Bell className="h-4 w-4" />
           </button>

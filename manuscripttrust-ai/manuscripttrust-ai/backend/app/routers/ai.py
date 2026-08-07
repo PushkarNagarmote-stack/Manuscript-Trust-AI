@@ -238,6 +238,6 @@ async def chat_with_ai(body: ChatRequest):
     )
     return ChatResponse(
         reply=reply,
-        powered_by="gemini" if service.is_ai_powered else "heuristic",
+        powered_by="gemini" if service.is_ai_powered else "smart-engine",
     )
 

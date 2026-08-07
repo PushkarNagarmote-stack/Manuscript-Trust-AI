@@ -51,7 +51,7 @@ const STAGE_LABELS: Record<AnalysisStage, string> = {
 const ACCEPTED_EXTENSIONS = ["docx", "pdf", "epub", "indd", "txt", "md"];
 
 const BACKEND_URL =
-  process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000";
+  process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8001";
 
 function extOf(filename: string) {
   return filename.split(".").pop()?.toLowerCase() ?? "";
